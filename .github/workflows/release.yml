@@ -1,0 +1,114 @@
+name: release
+
+# Publishes one self-contained single-file `junctivo` binary per runner OS/arch.
+# Junctivo/certify-action downloads the matching asset by tag, so releases are the
+# distribution channel (no NuGet, no runtime .NET required on a partner's runner).
+#
+# Release immutability is enabled on this repo, and GitHub locks an immutable
+# release's assets and tag at publish time — so binaries must be attached while the
+# release is still a DRAFT. Flow:
+#   1. Run this workflow (Actions → release → Run workflow) with the version tag.
+#   2. It creates a draft release, builds every binary, and attaches assets +
+#      checksums to the draft.
+#   3. Review the draft, then publish it — publishing mints the immutable tag and
+#      permanently locks the assets.
+# Tags cannot be pushed directly (the immutability ruleset restricts ref creation);
+# publishing the release is the only thing that creates them. A published tag name
+# is reserved forever, even if the release is deleted — publish deliberately.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version tag (vMAJOR.MINOR.PATCH)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate version
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version must be vMAJOR.MINOR.PATCH"; exit 2; }
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $VERSION already exists"; exit 2
+          fi
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --draft \
+            --target "$GITHUB_SHA" \
+            --title "junctivo $VERSION" \
+            --notes "Self-contained \`junctivo\` binaries per OS/arch. Verify downloads with the accompanying .sha256 files."
+
+  publish:
+    needs: draft
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
+          - os: macos-latest
+            rid: osx-arm64
+          - os: macos-15-intel
+            rid: osx-x64
+          - os: windows-latest
+            rid: win-x64
+          - os: windows-11-arm
+            rid: win-arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Publish self-contained single file
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          dotnet publish src/Junctivo.Cli/Junctivo.Cli.csproj \
+            -c Release -r ${{ matrix.rid }} \
+            -p:Version="${VERSION#v}" \
+            -p:PublishSingleFile=true -p:SelfContained=true \
+            -o out/${{ matrix.rid }}
+
+      - name: Package
+        shell: bash
+        run: |
+          cd out/${{ matrix.rid }}
+          if [ -f junctivo.exe ]; then
+            7z a ../../junctivo-${{ matrix.rid }}.zip junctivo.exe
+            asset=junctivo-${{ matrix.rid }}.zip
+          else
+            tar -czf ../../junctivo-${{ matrix.rid }}.tar.gz junctivo
+            asset=junctivo-${{ matrix.rid }}.tar.gz
+          fi
+          cd ../..
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$asset" > "$asset.sha256"
+          else
+            shasum -a 256 "$asset" > "$asset.sha256"
+          fi
+
+      - name: Attach to draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh release upload "$VERSION" junctivo-${{ matrix.rid }}.* --repo "$GITHUB_REPOSITORY"

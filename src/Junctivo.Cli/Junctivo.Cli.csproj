@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- junctivo — the public certification CLI. Talks to the Junctivo portal API
+       EXCLUSIVELY over HTTP with a partner PAT; deliberately BCL only (no
+       System.CommandLine, no third-party HTTP or JSON), so the published
+       single-file binary is small and dependency-free. The GitHub Action
+       (Junctivo/certify-action) downloads and wraps this binary. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>junctivo</AssemblyName>
+    <RootNamespace>Junctivo.Cli</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- The distribution unit is a self-contained single-file binary, one per runner
+       OS/arch, produced at PUBLISH time (see .github/workflows/release.yml) with
+       -p:PublishSingleFile=true -p:SelfContained=true -r <rid>. These are publish
+       flags, not build properties: baking SelfContained into the project would make
+       the test project (a framework-dependent exe) unable to reference it
+       (NETSDK1151). -->
+  <PropertyGroup Condition="'$(PublishSingleFile)' == 'true'">
+    <SelfContained>true</SelfContained>
+  </PropertyGroup>
+
+</Project>

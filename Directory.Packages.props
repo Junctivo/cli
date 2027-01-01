@@ -1,0 +1,16 @@
+<Project>
+
+  <!-- Central package management. The CLI itself has ZERO runtime NuGet
+       dependencies — it is BCL only (System.Net.Http.Json, System.Text.Json),
+       mirroring the platform's junctivoctl. Everything here is test tooling. -->
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Tests -->
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+
+</Project>
